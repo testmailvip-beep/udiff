@@ -1,0 +1,47 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+
+# Environment & Secrets
+.env
+.env.local
+*.session
+
+# Server data (runtime)
+server/data/feishu_config.json
+server/data/admin.json
+server/data/tokens.json
+server/data/users.json
+server/data/users/
+server/data/browser_profiles/
+server/data/*.db
+server/data/*.db-wal
+server/data/*.db-shm
+server/screenshots/
+server/server.log
+
+# Claude Code
+.claude/agents/
+.claude/worktrees/
+harness/.claude/udiff-snapshot.json
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Generated
+.mcp.json
+.pytest_cache/

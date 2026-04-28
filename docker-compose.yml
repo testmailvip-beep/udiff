@@ -1,0 +1,36 @@
+version: "3.8"
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: udiff-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_PASSWORD:-changeme}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-udiff}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./server/init_db.sql:/docker-entrypoint-initdb.d/init.sql
+    restart: unless-stopped
+
+  udiff:
+    build:
+      context: ./server
+    container_name: udiff-server
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./server/data:/app/data
+      - ./server/screenshots:/app/screenshots
+    depends_on:
+      - mysql
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - TZ=UTC
+      - INIT_DB=1
+
+volumes:
+  mysql-data:

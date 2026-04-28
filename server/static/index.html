@@ -1,0 +1,1136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UI Diff Tool - 页面可视化对比</title>
+    <link rel="stylesheet" href="/static/css/style.css?v=20260410n">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🔍</text></svg>">
+</head>
+<body>
+    <!-- 登录覆盖层（飞书授权启用时显示） -->
+    <div id="login-overlay" class="login-overlay hidden">
+        <div class="login-card">
+            <div class="login-logo">🔍</div>
+            <h2>UI Diff Tool</h2>
+            <p class="login-subtitle">请通过飞书授权登录后使用</p>
+            <a id="btn-feishu-login" href="/api/auth/feishu/login" class="btn-feishu">
+                <svg viewBox="0 0 24 24" fill="none"><path d="M4.5 2L10.5 8.5L4.5 12L1.5 9.5L4.5 2Z" fill="white"/><path d="M10.5 8.5L19.5 2L22.5 5.5L14 12L10.5 8.5Z" fill="white" opacity=".8"/><path d="M14 12L22.5 9.5L19.5 22L10.5 15.5L14 12Z" fill="white" opacity=".6"/><path d="M10.5 15.5L4.5 22L1.5 15.5L4.5 12L10.5 15.5Z" fill="white" opacity=".4"/></svg>
+                飞书授权登录
+            </a>
+            <div class="login-setup" id="login-admin-setup" style="display:none;">
+                <details>
+                    <summary>管理员首次部署？点此配置飞书授权凭证</summary>
+                    <div class="setup-form">
+                        <p style="font-size:12px;color:#64748B;margin-bottom:8px;">
+                            需要在<a href="https://open.feishu.cn/app" target="_blank" style="color:#3370FF;">飞书开放平台</a>创建应用获取凭证（仅需一次）
+                        </p>
+                        <label>App ID</label>
+                        <input type="text" id="setup-app-id" placeholder="cli_xxxxxx">
+                        <label>App Secret</label>
+                        <input type="password" id="setup-app-secret" placeholder="应用密钥">
+                        <button class="btn-save-setup" onclick="saveFeishuSetup()">保存配置</button>
+                        <div id="setup-msg" class="setup-msg"></div>
+                    </div>
+                </details>
+            </div>
+        </div>
+    </div>
+
+    <div id="app">
+        <!-- 顶部导航 -->
+        <header class="header">
+            <div class="header-left">
+                <span class="logo">🔍</span>
+                <h1>UI Diff Tool</h1>
+                <span class="version">v1.1</span>
+            </div>
+            <nav class="header-nav" role="tablist" aria-label="主功能导航">
+                <button class="nav-btn active" data-tab="compare" role="tab" aria-selected="true" aria-controls="tab-compare" id="tab-btn-compare">
+                    <span class="nav-icon" aria-hidden="true">⚡</span> 页面对比
+                </button>
+                <button class="nav-btn" data-tab="tokens" role="tab" aria-selected="false" aria-controls="tab-tokens" id="tab-btn-tokens" tabindex="-1">
+                    <span class="nav-icon" aria-hidden="true">🔑</span> Token 管理
+                </button>
+                <button class="nav-btn" data-tab="scheduled" role="tab" aria-selected="false" aria-controls="tab-scheduled" id="tab-btn-scheduled" tabindex="-1">
+                    <span class="nav-icon" aria-hidden="true">⏰</span> 定时任务
+                </button>
+                <button class="nav-btn" data-tab="inspection" role="tab" aria-selected="false" aria-controls="tab-inspection" id="tab-btn-inspection" tabindex="-1">
+                    <span class="nav-icon" aria-hidden="true">🔍</span> 定时巡检
+                </button>
+                <button class="nav-btn" data-tab="history" role="tab" aria-selected="false" aria-controls="tab-history" id="tab-btn-history" tabindex="-1">
+                    <span class="nav-icon" aria-hidden="true">📋</span> 历史记录
+                </button>
+                <button class="nav-btn" data-tab="settings" role="tab" aria-selected="false" aria-controls="tab-settings" id="tab-btn-settings" tabindex="-1">
+                    <span class="nav-icon" aria-hidden="true">⚙️</span> 设置
+                </button>
+            </nav>
+            <div class="header-right">
+                <div id="user-info-area" style="display:none;">
+                    <div class="user-info" onclick="toggleUserDropdown()">
+                        <img id="user-avatar" class="user-avatar" src="" alt="" style="display:none;">
+                        <div id="user-avatar-placeholder" class="user-avatar-placeholder"></div>
+                        <span id="user-name" class="user-name"></span>
+                    </div>
+                </div>
+                <div id="user-dropdown" class="user-dropdown">
+                    <div style="padding:12px 16px;border-bottom:1px solid var(--border);">
+                        <div id="dropdown-user-name" style="font-weight:600;font-size:14px;"></div>
+                        <div id="dropdown-user-email" style="font-size:12px;color:var(--text-muted);margin-top:2px;"></div>
+                    </div>
+                    <button class="user-dropdown-item danger" onclick="doLogout()">退出登录</button>
+                </div>
+            </div>
+        </header>
+
+        <!-- ====== 对比面板 ====== -->
+        <div id="tab-compare" class="tab-content active" role="tabpanel" aria-labelledby="tab-btn-compare">
+            <div class="compare-layout">
+                <!-- 左侧配置面板 -->
+                <div class="config-panel">
+                    <div class="panel-header">
+                        <h2>对比配置</h2>
+                    </div>
+
+                    <!-- 任务名称 -->
+                    <div class="form-group">
+                        <label for="task-name">任务名称 <span class="optional">(可选)</span></label>
+                        <input type="text" id="task-name" placeholder="例: 首页改版对比">
+                    </div>
+
+                    <!-- 页面 A -->
+                    <div class="page-config-card" id="page-a-config">
+                        <div class="card-header">
+                            <span class="badge badge-a">A</span>
+                            <span>页面 A (基准)</span>
+                            <button class="btn-icon toggle-expand" data-target="page-a-details">▼</button>
+                        </div>
+                        <div class="form-group">
+                            <input type="url" id="url-a" placeholder="https://example.com/page-a" class="input-url">
+                        </div>
+                        <div id="page-a-details" class="expandable expanded">
+                            <!-- Headers -->
+                            <div class="sub-section">
+                                <div class="sub-header">
+                                    <span>🔗 自定义 Headers</span>
+                                    <button class="btn-sm btn-add" onclick="addHeader('a')">+ 添加</button>
+                                </div>
+                                <div id="headers-a" class="dynamic-list"></div>
+                            </div>
+                            <!-- Token 选择 -->
+                            <div class="sub-section">
+                                <div class="sub-header"><span>🔑 Token 配置</span></div>
+                                <select id="token-a" class="select-token">
+                                    <option value="">不使用 Token</option>
+                                </select>
+                            </div>
+                            <!-- 操作步骤 -->
+                            <div class="sub-section">
+                                <div class="sub-header">
+                                    <span>🖱️ 页面操作</span>
+                                    <button class="btn-sm btn-add" onclick="addAction('a')">+ 添加</button>
+                                </div>
+                                <div id="actions-a" class="dynamic-list"></div>
+                            </div>
+                            <!-- 等待选择器 -->
+                            <div class="form-group">
+                                <label>等待选择器 <span class="optional">(可选)</span></label>
+                                <input type="text" id="wait-for-a" placeholder="例: #main-content, .loaded">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 页面 B -->
+                    <div class="page-config-card" id="page-b-config">
+                        <div class="card-header">
+                            <span class="badge badge-b">B</span>
+                            <span>页面 B (对比)</span>
+                            <button class="btn-icon toggle-expand" data-target="page-b-details">▼</button>
+                        </div>
+                        <div class="form-group">
+                            <input type="url" id="url-b" placeholder="https://example.com/page-b" class="input-url">
+                        </div>
+                        <div id="page-b-details" class="expandable expanded">
+                            <!-- Headers -->
+                            <div class="sub-section">
+                                <div class="sub-header">
+                                    <span>🔗 自定义 Headers</span>
+                                    <button class="btn-sm btn-add" onclick="addHeader('b')">+ 添加</button>
+                                </div>
+                                <div id="headers-b" class="dynamic-list"></div>
+                            </div>
+                            <!-- Token 选择 -->
+                            <div class="sub-section">
+                                <div class="sub-header"><span>🔑 Token 配置</span></div>
+                                <select id="token-b" class="select-token">
+                                    <option value="">不使用 Token</option>
+                                </select>
+                            </div>
+                            <!-- 操作步骤 -->
+                            <div class="sub-section">
+                                <div class="sub-header">
+                                    <span>🖱️ 页面操作</span>
+                                    <button class="btn-sm btn-add" onclick="addAction('b')">+ 添加</button>
+                                </div>
+                                <div id="actions-b" class="dynamic-list"></div>
+                            </div>
+                            <!-- 等待选择器 -->
+                            <div class="form-group">
+                                <label>等待选择器 <span class="optional">(可选)</span></label>
+                                <input type="text" id="wait-for-b" placeholder="例: #main-content, .loaded">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 全局设置 -->
+                    <div class="global-settings">
+                        <div class="settings-header">
+                            <span>⚙️ 全局设置</span>
+                            <button class="btn-icon toggle-expand" data-target="global-settings-details">▼</button>
+                        </div>
+                        <div id="global-settings-details" class="expandable">
+                            <div class="settings-grid">
+                                <div class="form-group">
+                                    <label for="viewport-w">视口宽度</label>
+                                    <input type="number" id="viewport-w" value="1920" min="320" max="3840">
+                                </div>
+                                <div class="form-group">
+                                    <label for="viewport-h">视口高度</label>
+                                    <input type="number" id="viewport-h" value="1080" min="240" max="2160">
+                                </div>
+                                <!-- 差异阈值功能暂时移除
+                                <div class="form-group">
+                                    <label>差异阈值</label>
+                                    <input type="range" id="threshold" min="0" max="1" step="0.05" value="0.1">
+                                    <span id="threshold-val">0.1</span>
+                                </div>
+-->
+                                <div class="form-group">
+                                    <label>
+                                        <input type="checkbox" id="full-page" checked> 截取完整页面
+                                    </label>
+                                </div>
+                                <div class="form-group">
+                                    <label>
+                                        <input type="checkbox" id="scroll-before-capture"> 截图前自动下滑
+                                    </label>
+                                    <span class="optional">滚动加载懒加载内容</span>
+                                </div>
+                                <div class="form-group">
+                                    <label>
+                                        <input type="checkbox" id="ignore-images"> 忽略图片内容
+                                    </label>
+                                    <span class="optional">只对比文案、功能和页面框架</span>
+                                </div>
+                                <div class="form-group" id="ignore-image-selectors-group" style="display:none;">
+                                    <label>图片忽略选择器 (可选)</label>
+                                    <input type="text" id="ignore-image-selectors" placeholder="CSS选择器,逗号分隔 如: .banner img, .avatar">
+                                    <span class="optional">留空则忽略所有 img/video/canvas</span>
+                                </div>
+                                <div class="form-group">
+                                    <label for="wait-after-load">页面加载等待时间 (毫秒)</label>
+                                    <input type="number" id="wait-after-load" value="5000" min="100" max="60000" step="100">
+                                    <span class="optional">SPA 页面建议 10000~20000 毫秒</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 执行按钮 -->
+                    <button id="btn-compare" class="btn-primary btn-lg" onclick="runCompare()">
+                        <span class="btn-text">🚀 开始对比</span>
+                        <span class="btn-loading" style="display:none;">
+                            <span class="spinner"></span> 对比中...
+                        </span>
+                    </button>
+                </div>
+
+                <!-- 右侧结果面板 -->
+                <div class="result-panel">
+                    <!-- 空状态 -->
+                    <div id="result-empty" class="empty-state">
+                        <div class="empty-icon">📊</div>
+                        <h3>等待对比</h3>
+                        <p>配置好两个页面的 URL，点击"开始对比"查看差异结果</p>
+                    </div>
+
+                    <!-- 结果区域 -->
+                    <div id="result-area" style="display:none;" aria-live="polite">
+                        <!-- 结果摘要 -->
+                        <div class="result-summary">
+                            <div class="summary-card">
+                                <div class="summary-value" id="res-similarity">--</div>
+                                <div class="summary-label">相似度</div>
+                            </div>
+                            <div class="summary-card">
+                                <div class="summary-value" id="res-diff-pixels">--</div>
+                                <div class="summary-label">差异像素</div>
+                            </div>
+                            <div class="summary-card">
+                                <div class="summary-value" id="res-total-pixels">--</div>
+                                <div class="summary-label">总像素</div>
+                            </div>
+                        </div>
+
+                        <!-- 视图切换 -->
+                        <div class="view-controls">
+                            <button class="view-btn active" data-view="side-by-side">📐 并排对比</button>
+                            <button class="view-btn" data-view="diff-overlay">🎯 差异叠加</button>
+                            <button class="view-btn" data-view="slider">↔️ 滑块对比</button>
+                            <button class="view-btn" data-view="single-a">🅰️ 页面 A</button>
+                            <button class="view-btn" data-view="single-b">🅱️ 页面 B</button>
+                            <button class="view-btn" data-view="segments" id="btn-view-segments" style="display:none;">📏 分段对比</button>
+                        </div>
+
+                        <!-- 并排视图 -->
+                        <div id="view-side-by-side" class="view-container active">
+                            <div class="side-by-side">
+                                <div class="side-col">
+                                    <div class="side-label"><span class="badge badge-a">A</span> <span id="label-url-a"></span></div>
+                                    <div class="img-wrapper">
+                                        <img id="img-a" alt="页面 A 截图" onclick="openImageModal(this.src)" style="cursor:pointer">
+                                    </div>
+                                </div>
+                                <div class="side-col">
+                                    <div class="side-label"><span class="badge badge-b">B</span> <span id="label-url-b"></span></div>
+                                    <div class="img-wrapper">
+                                        <img id="img-b" alt="页面 B 截图" onclick="openImageModal(this.src)" style="cursor:pointer">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 差异叠加视图 -->
+                        <div id="view-diff-overlay" class="view-container">
+                            <div class="diff-view">
+                                <div class="side-label">🎯 差异区域 (红色标记)</div>
+                                <div class="img-wrapper">
+                                    <img id="img-diff" alt="差异图" onclick="openImageModal(this.src)" style="cursor:pointer">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 滑块对比视图 -->
+                        <div id="view-slider" class="view-container">
+                            <div class="slider-view">
+                                <div class="slider-container" id="slider-container">
+                                    <div class="slider-img-wrapper">
+                                        <img id="slider-img-a" alt="页面 A" class="slider-img" onclick="openImageModal(this.src)" style="cursor:pointer">
+                                        <div class="slider-clip" id="slider-clip">
+                                            <img id="slider-img-b" alt="页面 B" class="slider-img" onclick="openImageModal(this.src)" style="cursor:pointer">
+                                        </div>
+                                        <div class="slider-handle" id="slider-handle">
+                                            <div class="slider-line"></div>
+                                            <div class="slider-grip">⟺</div>
+                                        </div>
+                                    </div>
+                                    <div class="slider-labels">
+                                        <span class="badge badge-a">A</span>
+                                        <span class="badge badge-b">B</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 单页视图 A -->
+                        <div id="view-single-a" class="view-container">
+                            <div class="single-view">
+                                <div class="img-wrapper">
+                                    <img id="single-img-a" alt="页面 A 截图" onclick="openImageModal(this.src)" style="cursor:pointer">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 单页视图 B -->
+                        <div id="view-single-b" class="view-container">
+                            <div class="single-view">
+                                <div class="img-wrapper">
+                                    <img id="single-img-b" alt="页面 B 截图" onclick="openImageModal(this.src)" style="cursor:pointer">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 分段对比视图 -->
+                        <div id="view-segments" class="view-container">
+                            <div id="segments-list" class="segments-list"></div>
+                        </div>
+
+                        <!-- 操作步骤截图面板 -->
+                        <div id="action-screenshots" style="display:none;margin-bottom:16px;" class="compare-logs"></div>
+
+                        <!-- 操作日志面板 -->
+                        <div id="compare-logs" class="compare-logs" style="display:none;">
+                            <div class="logs-header" onclick="toggleLogs()">
+                                <span>📋 操作日志</span>
+                                <span class="logs-toggle" id="logs-toggle-icon">▼</span>
+                            </div>
+                            <pre id="logs-content" class="logs-content expanded"></pre>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ====== Token 管理面板 ====== -->
+        <div id="tab-tokens" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-tokens">
+            <div class="token-layout">
+                <div class="token-list-panel">
+                    <div class="panel-header">
+                        <h2>已保存的 Token 配置</h2>
+                        <div style="display:flex;gap:8px;">
+                            <button class="btn-primary btn-sm" onclick="showAutoLoginForm()">🔐 自动登录</button>
+                            <button class="btn-primary btn-sm" onclick="showTokenForm()">+ 手动新建</button>
+                        </div>
+                    </div>
+                    <div class="search-bar">
+                        <input type="text" id="search-tokens" class="search-input" placeholder="搜索 Token 名称或描述..." onkeydown="if(event.key==='Enter')searchTokens()">
+                        <button class="btn-sm" onclick="searchTokens()">搜索</button>
+                    </div>
+                    <div id="group-bar-token" class="group-bar"></div>
+                    <div id="batch-bar-token" class="batch-bar">
+                        <label style="font-size:13px;cursor:pointer;"><input type="checkbox" id="select-all-token" onchange="toggleSelectAll('token')"> 全选</label>
+                        <button class="btn-sm btn-danger" onclick="batchDelete('token')" disabled id="batch-del-token">批量删除</button>
+                        <button class="btn-sm btn-secondary" onclick="showBatchMoveModal('token')" disabled id="batch-move-token">移至分组</button>
+                        <span class="batch-count" id="batch-count-token"></span>
+                    </div>
+                    <div id="token-list" class="token-list">
+                        <div class="empty-state small">
+                            <p>暂无保存的 Token 配置</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="token-form-panel" id="token-form-panel" style="display:none;">
+                    <div class="panel-header">
+                        <h2 id="token-form-title">新建 Token 配置</h2>
+                        <button class="btn-icon" onclick="hideTokenForm()">✕</button>
+                    </div>
+                    <div class="form-group">
+                        <label>配置名称 *</label>
+                        <input type="text" id="tf-name" placeholder="例: 生产环境登录态">
+                    </div>
+                    <div class="form-group">
+                        <label>描述</label>
+                        <input type="text" id="tf-desc" placeholder="说明该配置的用途">
+                    </div>
+                    <div class="form-group">
+                        <label>适用域名</label>
+                        <input type="text" id="tf-domain" placeholder="例: example.com">
+                    </div>
+
+                    <!-- Token Headers -->
+                    <div class="sub-section">
+                        <div class="sub-header">
+                            <span>🔗 Headers (如 Authorization)</span>
+                            <button class="btn-sm btn-add" onclick="addTokenHeader()">+ 添加</button>
+                        </div>
+                        <div id="tf-headers" class="dynamic-list"></div>
+                    </div>
+
+                    <!-- Cookies -->
+                    <div class="sub-section">
+                        <div class="sub-header">
+                            <span>🍪 Cookies</span>
+                            <button class="btn-sm btn-add" onclick="addTokenCookie()">+ 添加</button>
+                        </div>
+                        <div id="tf-cookies" class="dynamic-list"></div>
+                    </div>
+
+                    <!-- LocalStorage -->
+                    <div class="sub-section">
+                        <div class="sub-header">
+                            <span>💾 LocalStorage</span>
+                            <button class="btn-sm btn-add" onclick="addTokenLS()">+ 添加</button>
+                        </div>
+                        <div id="tf-localstorage" class="dynamic-list"></div>
+                    </div>
+
+                    <!-- Shared Users -->
+                    <div class="sub-section">
+                        <div class="sub-header">
+                            <span>👥 授权共享（共享给其他用户使用此 Token）</span>
+                        </div>
+                        <div class="form-group">
+                            <label>授权用户</label>
+                            <div id="tf-shared-users" class="search-select"></div>
+                        </div>
+                    </div>
+
+                    <input type="hidden" id="tf-edit-id" value="">
+                    <div class="form-actions">
+                        <button class="btn-secondary" onclick="hideTokenForm()">取消</button>
+                        <button class="btn-primary" onclick="saveToken()">💾 保存</button>
+                    </div>
+                </div>
+
+                <!-- 自动登录表单 -->
+                <div class="token-form-panel" id="auto-login-panel" style="display:none;">
+                    <div class="panel-header">
+                        <h2>🔐 自动登录抓取</h2>
+                        <button class="btn-icon" onclick="hideAutoLoginForm()">✕</button>
+                    </div>
+                    <p style="color:var(--text-secondary);font-size:13px;margin-bottom:16px;">
+                        模拟浏览器登录，自动抓取 Cookies、LocalStorage 和认证 Headers 并保存为 Token 配置。
+                    </p>
+                    <div class="form-group">
+                        <label>配置名称 *</label>
+                        <input type="text" id="al-name" placeholder="例: MiniMax 生产环境">
+                    </div>
+                    <div class="form-group">
+                        <label>登录页 URL *</label>
+                        <input type="text" id="al-url" placeholder="例: https://platform.minimaxi.com/login">
+                    </div>
+                    <div class="settings-grid">
+                        <div class="form-group">
+                            <label>用户名 / 邮箱 *</label>
+                            <input type="text" id="al-username" placeholder="你的账号">
+                        </div>
+                        <div class="form-group">
+                            <label>密码 *</label>
+                            <div style="position:relative;">
+                                <input type="password" id="al-password" placeholder="你的密码" style="padding-right:36px;">
+                                <span id="al-password-toggle" title="显示/隐藏密码" style="position:absolute;right:8px;top:50%;transform:translateY(-50%);cursor:pointer;user-select:none;font-size:16px;color:#888;">👁</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 登录前操作 -->
+                    <div class="sub-section">
+                        <div class="sub-header">
+                            <span>☑️ 登录前操作 (勾选协议、点击弹窗等)</span>
+                            <button class="btn-sm btn-add" onclick="addPreLoginAction()">+ 添加</button>
+                        </div>
+                        <div id="al-pre-actions" class="dynamic-list"></div>
+                    </div>
+
+                    <div class="sub-section">
+                        <div class="sub-header">
+                            <span>⚙️ 高级选项 (通常不需要填)</span>
+                            <button class="toggle-expand" onclick="document.getElementById('al-advanced').classList.toggle('expanded');this.textContent=document.getElementById('al-advanced').classList.contains('expanded')?'▼':'▶'">▶</button>
+                        </div>
+                        <div id="al-advanced" class="expandable-section">
+                            <div class="form-group">
+                                <label>用户名输入框选择器</label>
+                                <div style="display:flex;gap:6px;">
+                                    <select id="al-user-sel-type" class="sel-type-select" style="width:100px;">
+                                        <option value="css">CSS</option>
+                                        <option value="xpath">XPath</option>
+                                        <option value="text">文本</option>
+                                        <option value="id">ID</option>
+                                        <option value="test_id">TestID</option>
+                                    </select>
+                                    <input type="text" id="al-user-sel" placeholder="留空自动检测, 例: input#email" style="flex:1;">
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label>密码输入框选择器</label>
+                                <div style="display:flex;gap:6px;">
+                                    <select id="al-pass-sel-type" class="sel-type-select" style="width:100px;">
+                                        <option value="css">CSS</option>
+                                        <option value="xpath">XPath</option>
+                                        <option value="text">文本</option>
+                                        <option value="id">ID</option>
+                                        <option value="test_id">TestID</option>
+                                    </select>
+                                    <input type="text" id="al-pass-sel" placeholder="留空自动检测, 例: input#password" style="flex:1;">
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label>登录按钮选择器</label>
+                                <div style="display:flex;gap:6px;">
+                                    <select id="al-submit-sel-type" class="sel-type-select" style="width:100px;">
+                                        <option value="css">CSS</option>
+                                        <option value="xpath">XPath</option>
+                                        <option value="text">文本</option>
+                                        <option value="id">ID</option>
+                                        <option value="test_id">TestID</option>
+                                    </select>
+                                    <input type="text" id="al-submit-sel" placeholder="留空自动检测, 例: button.login-btn" style="flex:1;">
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label>登录成功标志</label>
+                                <input type="text" id="al-success" placeholder="URL 包含的字符串 或 页面元素选择器">
+                            </div>
+                            <div class="settings-grid">
+                                <div class="form-group">
+                                    <label>登录后等待 (ms)</label>
+                                    <input type="number" id="al-wait" value="5000" min="1000" step="1000">
+                                </div>
+                                <div class="form-group">
+                                    <label>适用域名</label>
+                                    <input type="text" id="al-domain" placeholder="留空自动识别">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="form-actions">
+                        <button class="btn-secondary" onclick="hideAutoLoginForm()">取消</button>
+                        <button class="btn-primary" id="al-submit-btn" onclick="runAutoLogin()">
+                            <span class="btn-text">🚀 开始登录</span>
+                            <span class="btn-loading" style="display:none;">⏳ 登录中...</span>
+                        </button>
+                    </div>
+
+                    <!-- 登录结果 -->
+                    <div id="al-result" style="display:none;margin-top:16px;">
+                        <div id="al-result-msg" style="padding:12px;border-radius:8px;font-weight:600;"></div>
+                        <div id="al-result-stats" style="margin-top:8px;font-size:13px;color:var(--text-secondary);"></div>
+                        <div id="al-result-logs" class="compare-logs" style="margin-top:12px;">
+                            <div class="logs-header" onclick="document.getElementById('al-logs-content').classList.toggle('expanded')">
+                                <span>📋 登录日志</span>
+                                <span>▼</span>
+                            </div>
+                            <pre id="al-logs-content" class="logs-content expanded"></pre>
+                        </div>
+                        <div id="al-result-screenshot" style="margin-top:12px;">
+                            <div style="font-size:13px;color:var(--text-secondary);margin-bottom:6px;">登录后截图:</div>
+                            <img id="al-screenshot" style="max-width:100%;border:1px solid var(--border);border-radius:8px;" alt="登录后截图">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Token 详情（右侧） -->
+                <div class="detail-right-panel" id="token-detail-container" style="display:none;">
+                    <!-- Token detail rendered by JS -->
+                </div>
+            </div>
+        </div>
+
+        <!-- ====== 定时任务面板 ====== -->
+        <div id="tab-scheduled" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-scheduled">
+            <div class="scheduled-layout">
+                <!-- 任务列表 -->
+                <div class="scheduled-list-panel">
+                    <div class="panel-header">
+                        <h2>定时对比任务</h2>
+                        <button class="btn-primary btn-sm" onclick="showScheduledForm()">+ 新建任务</button>
+                    </div>
+                    <div class="search-bar">
+                        <input type="text" id="search-scheduled" class="search-input" placeholder="搜索任务名..." onkeydown="if(event.key==='Enter')searchScheduled()">
+                        <select id="filter-status-scheduled" class="search-input" style="width:100px" onchange="searchScheduled()">
+                            <option value="">全部状态</option>
+                            <option value="true">运行中</option>
+                            <option value="false">已暂停</option>
+                        </select>
+                        <div class="similarity-range">
+                            <input type="number" id="filter-similarity-min-scheduled" placeholder="相似度最小" min="0" max="100" step="0.1" onkeydown="if(event.key==='Enter')searchScheduled()">
+                            <span class="range-sep">~</span>
+                            <input type="number" id="filter-similarity-max-scheduled" placeholder="相似度最大" min="0" max="100" step="0.1" onkeydown="if(event.key==='Enter')searchScheduled()">
+                        </div>
+                        <button class="btn-sm" onclick="searchScheduled()">搜索</button>
+                    </div>
+                    <div id="group-bar-scheduled" class="group-bar"></div>
+                    <div id="batch-bar-scheduled" class="batch-bar">
+                        <label style="font-size:13px;cursor:pointer;"><input type="checkbox" id="select-all-scheduled" onchange="toggleSelectAll('scheduled')"> 全选</label>
+                        <button class="btn-sm btn-danger" onclick="batchDelete('scheduled')" disabled id="batch-del-scheduled">批量删除</button>
+                        <button class="btn-sm btn-secondary" onclick="showBatchMoveModal('scheduled')" disabled id="batch-move-scheduled">移至分组</button>
+                        <button class="btn-sm btn-secondary" onclick="showBatchTokenModal('scheduled')" disabled id="batch-token-scheduled">批量改Token</button>
+                        <button class="btn-sm btn-secondary" onclick="showBatchNotifyModal('scheduled')" disabled id="batch-notify-scheduled">批量改通知</button>
+                        <button class="btn-sm btn-secondary" onclick="showBatchShareModal('scheduled')" disabled id="batch-share-scheduled">批量授权</button>
+                        <span class="batch-count" id="batch-count-scheduled"></span>
+                    </div>
+                    <div id="scheduled-list" class="scheduled-list">
+                        <div class="empty-state small"><p>暂无定时任务</p></div>
+                    </div>
+                </div>
+
+                <!-- 新建/编辑表单 -->
+                <div class="scheduled-form-panel" id="scheduled-form-panel" style="display:none;">
+                    <div class="panel-header">
+                        <h2 id="sf-title">新建定时任务</h2>
+                        <button class="btn-icon" onclick="hideScheduledForm()">✕</button>
+                    </div>
+                    <div class="form-group">
+                        <label>任务名称（不填则自动生成）</label>
+                        <input type="text" id="sf-name" placeholder="例: 首页每小时巡检，留空自动生成">
+                    </div>
+                    <div class="settings-grid">
+                        <div class="form-group">
+                            <label>页面 A URL *</label>
+                            <input type="url" id="sf-url-a" placeholder="https://example.com/a" class="input-url">
+                        </div>
+                        <div class="form-group">
+                            <label>页面 B URL *</label>
+                            <input type="url" id="sf-url-b" placeholder="https://example.com/b" class="input-url">
+                        </div>
+                    </div>
+
+                    <!-- Headers A -->
+                    <div class="sub-section">
+                        <div class="sub-header">
+                            <span>🔗 页面 A Headers</span>
+                            <button class="btn-sm btn-add" onclick="addSfHeader('a')">+ 添加</button>
+                        </div>
+                        <div id="sf-headers-a" class="dynamic-list"></div>
+                    </div>
+                    <!-- Headers B -->
+                    <div class="sub-section">
+                        <div class="sub-header">
+                            <span>🔗 页面 B Headers</span>
+                            <button class="btn-sm btn-add" onclick="addSfHeader('b')">+ 添加</button>
+                        </div>
+                        <div id="sf-headers-b" class="dynamic-list"></div>
+                    </div>
+
+                    <!-- Token 选择 -->
+                    <div class="settings-grid">
+                        <div class="form-group">
+                            <label>页面 A Token</label>
+                            <select id="sf-token-a" class="select-token">
+                                <option value="">不使用</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>页面 B Token</label>
+                            <select id="sf-token-b" class="select-token">
+                                <option value="">不使用</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="settings-grid">
+                        <div class="form-group">
+                            <label>执行间隔 (分钟) *</label>
+                            <input type="number" id="sf-interval" value="60" min="1">
+                        </div>
+                        <div class="form-group">
+                            <label>差异阈值 (0~1)</label>
+                            <input type="number" id="sf-threshold" value="0.1" min="0" max="1" step="0.05">
+                        </div>
+                    </div>
+                    <div class="settings-grid">
+                        <div class="form-group">
+                            <label><input type="checkbox" id="sf-full-page" checked> 截取完整页面</label>
+                        </div>
+                        <div class="form-group">
+                            <label><input type="checkbox" id="sf-scroll"> 截图前自动下滑</label>
+                        </div>
+                        <div class="form-group">
+                            <label><input type="checkbox" id="sf-ignore-images" onchange="document.getElementById('sf-ignore-image-selectors-group').style.display=this.checked?'':'none'"> 忽略图片内容</label>
+                        </div>
+                        <div class="form-group" id="sf-ignore-image-selectors-group" style="display:none;">
+                            <label>图片忽略选择器 (可选)</label>
+                            <input type="text" id="sf-ignore-image-selectors" placeholder="CSS选择器,逗号分隔 如: .banner img, .avatar">
+                            <span class="optional">留空则忽略所有 img/video/canvas</span>
+                        </div>
+                    </div>
+
+                    <!-- 飞书通知设置 -->
+                    <div class="sub-section" style="margin-top:16px;padding:14px;background:var(--bg);border-radius:8px;">
+                        <div class="sub-header" style="margin-bottom:12px;">
+                            <span>🔔 飞书通知（不选通知人/群时默认通知创建者）</span>
+                        </div>
+                        <div class="settings-grid">
+                            <div class="form-group">
+                                <label><input type="checkbox" id="sf-notify-failure" onchange="toggleNotifyRecipients('sf')"> 执行失败时通知</label>
+                            </div>
+                            <div class="form-group">
+                                <label><input type="checkbox" id="sf-notify-threshold" onchange="toggleNotifyRecipients('sf')"> 差异超过容忍度时通知</label>
+                            </div>
+                        </div>
+                        <div id="sf-notify-recipients" style="display:none;margin-top:12px;">
+                            <div class="form-group" style="margin-bottom:10px;">
+                                <label>通知用户</label>
+                                <div id="sf-notify-users" class="search-select"></div>
+                            </div>
+                            <div class="form-group" style="margin-bottom:10px;">
+                                <label>通知群聊</label>
+                                <div id="sf-notify-chats" class="search-select"></div>
+                            </div>
+                            <div class="form-group">
+                                <label>Webhook URL（可选）</label>
+                                <input type="text" id="sf-feishu-webhook" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/...">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 授权共享 -->
+                    <div class="sub-section" style="margin-top:16px;padding:14px;background:var(--bg);border-radius:8px;">
+                        <div class="sub-header" style="margin-bottom:12px;">
+                            <span>👥 授权共享（共享给其他用户操作此任务）</span>
+                        </div>
+                        <div class="form-group">
+                            <label>授权用户</label>
+                            <div id="sf-shared-users" class="search-select"></div>
+                        </div>
+                    </div>
+
+                    <input type="hidden" id="sf-edit-id" value="">
+                    <div class="form-actions">
+                        <button class="btn-secondary" onclick="hideScheduledForm()">取消</button>
+                        <button class="btn-primary" onclick="saveScheduledTask()">💾 保存</button>
+                    </div>
+                </div>
+
+                <!-- 执行记录（右侧，与表单互斥） -->
+                <div id="scheduled-runs-panel" class="detail-right-panel" style="display:none;">
+                    <div class="panel-header">
+                        <h2 id="runs-panel-title">执行记录</h2>
+                        <button class="btn-icon" onclick="hideRunsPanel()">✕</button>
+                    </div>
+                    <div id="scheduled-runs-list" class="history-list">
+                        <div class="empty-state small"><p>暂无执行记录</p></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ====== 定时巡检面板 ====== -->
+        <div id="tab-inspection" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-inspection">
+            <div class="scheduled-layout">
+                <!-- 巡检任务列表 -->
+                <div id="inspection-list-panel" class="scheduled-list-panel">
+                    <div class="panel-header">
+                        <h2>定时巡检任务</h2>
+                        <button class="btn-primary btn-sm" onclick="showInspectionForm()">+ 新建巡检</button>
+                    </div>
+                    <div class="search-bar">
+                        <input type="text" id="search-inspection" class="search-input" placeholder="搜索任务名..." onkeydown="if(event.key==='Enter')searchInspection()">
+                        <select id="filter-status-inspection" class="search-input" style="width:100px" onchange="searchInspection()">
+                            <option value="">全部状态</option>
+                            <option value="true">运行中</option>
+                            <option value="false">已暂停</option>
+                        </select>
+                        <div class="similarity-range">
+                            <input type="number" id="filter-similarity-min-inspection" placeholder="相似度最小" min="0" max="100" step="0.1" onkeydown="if(event.key==='Enter')searchInspection()">
+                            <span class="range-sep">~</span>
+                            <input type="number" id="filter-similarity-max-inspection" placeholder="相似度最大" min="0" max="100" step="0.1" onkeydown="if(event.key==='Enter')searchInspection()">
+                        </div>
+                        <button class="btn-sm" onclick="searchInspection()">搜索</button>
+                    </div>
+                    <div id="group-bar-inspection" class="group-bar"></div>
+                    <div id="batch-bar-inspection" class="batch-bar">
+                        <label style="font-size:13px;cursor:pointer;"><input type="checkbox" id="select-all-inspection" onchange="toggleSelectAll('inspection')"> 全选</label>
+                        <button class="btn-sm btn-danger" onclick="batchDelete('inspection')" disabled id="batch-del-inspection">批量删除</button>
+                        <button class="btn-sm btn-secondary" onclick="showBatchMoveModal('inspection')" disabled id="batch-move-inspection">移至分组</button>
+                        <button class="btn-sm btn-secondary" onclick="showBatchTokenModal('inspection')" disabled id="batch-token-inspection">批量改Token</button>
+                        <button class="btn-sm btn-secondary" onclick="showBatchNotifyModal('inspection')" disabled id="batch-notify-inspection">批量改通知</button>
+                        <button class="btn-sm btn-secondary" onclick="showBatchShareModal('inspection')" disabled id="batch-share-inspection">批量授权</button>
+                        <span class="batch-count" id="batch-count-inspection"></span>
+                    </div>
+                    <div id="inspection-list" class="scheduled-list">
+                        <div class="empty-state small"><p>暂无巡检任务</p></div>
+                    </div>
+                </div>
+
+                <!-- 新建/编辑巡检表单 -->
+                <div id="inspection-form-panel" class="scheduled-form-panel" style="display:none;">
+                    <div class="panel-header">
+                        <h2 id="inspection-form-title">新建巡检任务</h2>
+                        <button class="btn-secondary btn-sm" onclick="hideInspectionForm()">✕ 关闭</button>
+                    </div>
+                    <div class="form-body">
+                        <div class="form-group">
+                            <label>任务名称（不填则自动生成）</label>
+                            <input type="text" id="insp-name" placeholder="如: 首页巡检，留空自动生成">
+                        </div>
+                        <div class="form-group">
+                            <label>页面 URL *</label>
+                            <input type="text" id="insp-url" placeholder="https://example.com/page">
+                        </div>
+                        <div class="form-group">
+                            <label>Token 配置</label>
+                            <select id="insp-token"></select>
+                        </div>
+                        <div class="form-group">
+                            <label>自定义 Headers</label>
+                            <div id="insp-headers-list"></div>
+                            <button class="btn-secondary btn-sm" onclick="addInspHeader()" style="margin-top:4px;">+ Header</button>
+                        </div>
+
+                        <!-- 操作步骤（最多10步） -->
+                        <div class="form-group">
+                            <label>页面操作 (最多10步)</label>
+                            <div id="insp-actions-list"></div>
+                            <button class="btn-secondary btn-sm" onclick="addInspAction()" style="margin-top:4px;">+ 添加操作</button>
+                        </div>
+
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label>执行间隔 (分钟)</label>
+                                <input type="number" id="insp-interval" value="60" min="1">
+                            </div>
+                            <div class="form-group">
+                                <label>页面等待时间 (毫秒)</label>
+                                <input type="number" id="insp-wait" value="5000" min="100" step="100">
+                            </div>
+                            <div class="form-group">
+                                <label>差异阈值</label>
+                                <input type="number" id="insp-threshold" value="0.1" step="0.01" min="0" max="1">
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <label class="checkbox-label"><input type="checkbox" id="insp-full-page" checked> 完整页面</label>
+                            <label class="checkbox-label"><input type="checkbox" id="insp-scroll"> 下滑截图</label>
+                            <label class="checkbox-label"><input type="checkbox" id="insp-ignore-images" onchange="document.getElementById('insp-ignore-image-selectors-group').style.display=this.checked?'':'none'"> 忽略图片</label>
+                        </div>
+                        <div class="form-group" id="insp-ignore-image-selectors-group" style="display:none;">
+                            <label>图片忽略选择器 (可选)</label>
+                            <input type="text" id="insp-ignore-image-selectors" placeholder="CSS选择器,逗号分隔 如: .banner img, .avatar">
+                            <span class="optional">留空则忽略所有 img/video/canvas</span>
+                        </div>
+
+                        <!-- 飞书通知设置 -->
+                        <div class="sub-section" style="margin-top:16px;padding:14px;background:var(--bg);border-radius:8px;">
+                            <div class="sub-header" style="margin-bottom:12px;">
+                                <span>🔔 飞书通知（不选通知人/群时默认通知创建者）</span>
+                            </div>
+                            <div class="form-row">
+                                <label class="checkbox-label"><input type="checkbox" id="insp-notify-failure" onchange="toggleNotifyRecipients('insp')"> 执行失败时通知</label>
+                                <label class="checkbox-label"><input type="checkbox" id="insp-notify-threshold" onchange="toggleNotifyRecipients('insp')"> 差异超过容忍度时通知</label>
+                            </div>
+                            <div id="insp-notify-recipients" style="display:none;margin-top:12px;">
+                                <div class="form-group" style="margin-bottom:10px;">
+                                    <label>通知用户</label>
+                                    <div id="insp-notify-users" class="search-select"></div>
+                                </div>
+                                <div class="form-group" style="margin-bottom:10px;">
+                                    <label>通知群聊</label>
+                                    <div id="insp-notify-chats" class="search-select"></div>
+                                </div>
+                                <div class="form-group">
+                                    <label>Webhook URL（可选）</label>
+                                    <input type="text" id="insp-feishu-webhook" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/...">
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 授权共享 -->
+                        <div class="sub-section" style="margin-top:16px;padding:14px;background:var(--bg);border-radius:8px;">
+                            <div class="sub-header" style="margin-bottom:12px;">
+                                <span>👥 授权共享（共享给其他用户操作此任务）</span>
+                            </div>
+                            <div class="form-group">
+                                <label>授权用户</label>
+                                <div id="insp-shared-users" class="search-select"></div>
+                            </div>
+                        </div>
+
+                        <input type="hidden" id="insp-edit-id" value="">
+                        <div class="form-actions">
+                            <button class="btn-primary" onclick="saveInspectionTask()">保存</button>
+                            <button class="btn-secondary" onclick="hideInspectionForm()">取消</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 巡检执行记录（右侧，与表单互斥） -->
+                <div id="inspection-runs-panel" class="detail-right-panel" style="display:none;">
+                    <div class="panel-header">
+                        <h2 id="insp-runs-title">执行记录</h2>
+                        <button class="btn-secondary btn-sm" onclick="hideInspRunsPanel()">✕ 关闭</button>
+                    </div>
+                    <div id="inspection-runs-list" class="history-list">
+                        <div class="empty-state small"><p>暂无执行记录</p></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ====== 设置面板 ====== -->
+        <div id="tab-settings" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-settings">
+            <div class="settings-section">
+                <div class="settings-card">
+                    <h3>🔐 飞书用户授权配置</h3>
+                    <p style="font-size:13px;color:var(--text-secondary);margin-bottom:16px;">
+                        配置飞书应用凭证以启用用户授权登录。启用后，每个用户的数据独立存储。
+                        <a href="https://open.feishu.cn/app" target="_blank" style="color:var(--primary);">前往飞书开放平台创建应用</a>
+                    </p>
+                    <div class="form-group">
+                        <label>App ID</label>
+                        <input type="text" id="settings-app-id" placeholder="cli_xxxxxx">
+                    </div>
+                    <div class="form-group">
+                        <label>App Secret（已保存则显示为空，重新输入可覆盖）</label>
+                        <input type="password" id="settings-app-secret" placeholder="留空保持不变">
+                    </div>
+                    <div class="form-group">
+                        <label>允许的组织 Tenant Key <span class="optional">(可选，留空则不校验组织)</span></label>
+                        <input type="text" id="settings-tenant-key" placeholder="首次登录后从服务器日志中获取">
+                    </div>
+                    <div id="settings-feishu-status" style="font-size:13px;margin-bottom:12px;"></div>
+                    <div class="form-actions">
+                        <button class="btn-primary" onclick="saveFeishuSettings()">保存飞书配置</button>
+                    </div>
+                    <div style="margin-top:16px;padding:12px;background:#FEF9C3;border-radius:8px;font-size:12px;color:#92400E;">
+                        <b>重定向 URL：</b><code id="feishu-redirect-url"></code><br>
+                        请在飞书开放平台的「安全设置 → 重定向URL」中添加此地址。
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ====== 历史记录面板 ====== -->
+        <div id="tab-history" class="tab-content" role="tabpanel" aria-labelledby="tab-btn-history">
+            <div class="history-layout">
+                <div class="history-list-panel">
+                    <div class="panel-header">
+                        <h2>对比历史</h2>
+                        <div style="display:flex;gap:8px;">
+                            <button id="btn-toggle-deleted-history" class="btn-secondary btn-sm" onclick="toggleDeletedHistory()">🗑️ 已删除</button>
+                            <button class="btn-secondary btn-sm" onclick="clearHistory()">🗑️ 清空</button>
+                        </div>
+                    </div>
+                    <div class="search-bar">
+                        <input type="text" id="search-history" class="search-input" placeholder="搜索任务名或 URL..." onkeydown="if(event.key==='Enter')searchHistory()">
+                        <div class="similarity-range">
+                            <input type="number" id="filter-similarity-min-history" placeholder="相似度最小" min="0" max="100" step="0.1" onkeydown="if(event.key==='Enter')searchHistory()">
+                            <span class="range-sep">~</span>
+                            <input type="number" id="filter-similarity-max-history" placeholder="相似度最大" min="0" max="100" step="0.1" onkeydown="if(event.key==='Enter')searchHistory()">
+                        </div>
+                        <button class="btn-sm" onclick="searchHistory()">搜索</button>
+                    </div>
+                    <div id="group-bar-history" class="group-bar"></div>
+                    <div id="batch-bar-history" class="batch-bar">
+                        <label style="font-size:13px;cursor:pointer;"><input type="checkbox" id="select-all-history" onchange="toggleSelectAll('history')"> 全选</label>
+                        <button class="btn-sm btn-danger" onclick="batchDelete('history')" disabled id="batch-del-history">批量删除</button>
+                        <button class="btn-sm btn-secondary" onclick="showBatchMoveModal('history')" disabled id="batch-move-history">移至分组</button>
+                        <span class="batch-count" id="batch-count-history"></span>
+                    </div>
+                    <div id="history-list" class="history-list">
+                        <div class="empty-state small">
+                            <p>暂无历史记录</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="detail-right-panel" id="history-detail-container" style="display:none;">
+                    <!-- History detail rendered by JS -->
+                </div>
+            </div>
+        </div>
+
+        <!-- Batch Move Modal -->
+        <div id="batch-move-modal" class="modal-overlay" style="display:none;z-index:9999;">
+            <div class="modal-content" style="max-width:420px;">
+                <h3 style="margin-bottom:12px;">移至分组</h3>
+                <div id="batch-move-list" class="batch-move-list"></div>
+                <div style="display:flex;gap:8px;justify-content:flex-end;">
+                    <button class="btn-secondary btn-sm" onclick="closeBatchMoveModal()">取消</button>
+                    <button class="btn-primary btn-sm" onclick="doBatchMove()">确定</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Batch Token Modal -->
+        <div id="batch-token-modal" class="modal-overlay" style="display:none;z-index:9999;">
+            <div class="modal-content" style="max-width:400px;">
+                <h3 style="margin-bottom:12px;">批量修改 Token</h3>
+                <div class="form-group" style="margin-bottom:8px;">
+                    <label>选择 Token</label>
+                    <select id="batch-token-select" class="search-input" style="width:100%;"></select>
+                </div>
+                <div class="form-group" id="batch-token-target-group" style="margin-bottom:12px;">
+                    <label>应用到</label>
+                    <select id="batch-token-target" class="search-input" style="width:100%;">
+                        <option value="both">页面 A + B</option>
+                        <option value="a">仅页面 A</option>
+                        <option value="b">仅页面 B</option>
+                    </select>
+                </div>
+                <div style="display:flex;gap:8px;justify-content:flex-end;">
+                    <button class="btn-secondary btn-sm" onclick="closeBatchTokenModal()">取消</button>
+                    <button class="btn-primary btn-sm" onclick="doBatchToken()">确定</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 批量修改通知 弹窗 -->
+        <div id="batch-notify-modal" class="modal-overlay" style="display:none;z-index:9999;">
+            <div class="modal-content" style="max-width:480px;">
+                <h3 style="margin-bottom:12px;">批量修改通知设置</h3>
+                <div class="form-group" style="margin-bottom:10px;">
+                    <label>通知条件</label>
+                    <div style="display:flex;gap:16px;margin-top:4px;">
+                        <label style="font-size:13px;cursor:pointer;"><input type="checkbox" id="batch-notify-failure"> 执行失败时通知</label>
+                        <label style="font-size:13px;cursor:pointer;"><input type="checkbox" id="batch-notify-threshold"> 差异超过容忍度时通知</label>
+                    </div>
+                </div>
+                <div class="form-group" style="margin-bottom:10px;">
+                    <label>通知用户</label>
+                    <div id="batch-notify-users" class="search-select"></div>
+                </div>
+                <div class="form-group" style="margin-bottom:10px;">
+                    <label>通知群聊</label>
+                    <div id="batch-notify-chats" class="search-select"></div>
+                </div>
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label>Webhook URL（可选）</label>
+                    <input type="text" id="batch-notify-webhook" placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/...">
+                </div>
+                <div style="display:flex;gap:8px;justify-content:flex-end;">
+                    <button class="btn-secondary btn-sm" onclick="closeBatchNotifyModal()">取消</button>
+                    <button class="btn-primary btn-sm" onclick="doBatchNotify()">确定</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 批量授权 弹窗 -->
+        <div id="batch-share-modal" class="modal-overlay" style="display:none;z-index:9999;">
+            <div class="modal-content" style="max-width:480px;">
+                <h3 style="margin-bottom:12px;">批量授权用户</h3>
+                <div class="form-group" style="margin-bottom:12px;">
+                    <label>授权用户（被选中的用户可查看、编辑、删除、执行这些任务）</label>
+                    <div id="batch-share-users" class="search-select"></div>
+                </div>
+                <div style="display:flex;gap:8px;justify-content:flex-end;">
+                    <button class="btn-secondary btn-sm" onclick="closeBatchShareModal()">取消</button>
+                    <button class="btn-primary btn-sm" onclick="doBatchShare()">确定</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Toast 通知 -->
+        <div id="toast-container"></div>
+
+        <!-- 图片查看器模态框 -->
+        <div id="image-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-label="图片查看器" style="display:none;z-index:10000;" tabindex="-1">
+            <div class="modal-content" style="max-width:95vw;max-height:95vh;background:none;box-shadow:none;">
+                <img id="modal-image" src="" alt="放大查看的截图" style="max-width:95vw;max-height:95vh;object-fit:contain;border-radius:8px;">
+            </div>
+            <button class="modal-close" onclick="closeImageModal()" aria-label="关闭图片查看器" style="position:absolute;top:20px;right:30px;font-size:40px;color:white;background:none;border:none;cursor:pointer;z-index:10001;"><span aria-hidden="true">&times;</span></button>
+        </div>
+    </div>
+
+    <script src="/static/js/app.js?v=20260411b"></script>
+    <script>
+        // 图片查看器
+        let _previouslyFocusedElement = null;
+        function openImageModal(src) {
+            if (!src) return;
+            _previouslyFocusedElement = document.activeElement;
+            const modal = document.getElementById('image-modal');
+            const img = document.getElementById('modal-image');
+            if (src.startsWith('data:')) {
+                img.src = src;
+            } else if (src.startsWith('/api/') || src.startsWith('http')) {
+                img.src = src;
+            } else {
+                img.src = 'data:image/jpeg;base64,' + src;
+            }
+            modal.style.display = 'flex';
+            document.body.style.overflow = 'hidden';
+            modal.querySelector('.modal-close').focus();
+        }
+
+        function closeImageModal() {
+            document.getElementById('image-modal').style.display = 'none';
+            document.body.style.overflow = '';
+            if (_previouslyFocusedElement) {
+                _previouslyFocusedElement.focus();
+                _previouslyFocusedElement = null;
+            }
+        }
+
+        // 点击模态框背景关闭
+        document.getElementById('image-modal').addEventListener('click', function(e) {
+            if (e.target === this) closeImageModal();
+        });
+
+        // ESC 键关闭
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') closeImageModal();
+        });
+    </script>
+</body>
+</html>

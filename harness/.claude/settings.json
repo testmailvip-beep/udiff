@@ -1,0 +1,19 @@
+{
+  "permissions": {
+    "allow": [
+      "Read(*)",
+      "Grep",
+      "Glob",
+      "Bash(curl *)",
+      "Bash(jq *)",
+      "Bash(bash *)",
+      "Bash(python3 *)",
+      "Bash(cat *)",
+      "Bash(echo *)",
+      "Bash(ls *)",
+      "Bash(chmod *)",
+      "Bash(export *)",
+      "Bash(pip3 install *)"
+    ]
+  }
+}

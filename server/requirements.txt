@@ -1,0 +1,17 @@
+fastapi==0.104.1
+uvicorn==0.24.0
+playwright==1.40.0
+Pillow==10.1.0
+numpy==1.26.2
+opencv-python==4.8.1.78
+python-multipart==0.0.6
+aiofiles==23.2.1
+httpx==0.25.2
+aiohttp==3.9.1
+itsdangerous==2.1.2
+pymysql==1.1.2
+# Optional: Aliyun OSS storage (local filesystem is used when not configured)
+# Uncomment if you want to use Aliyun OSS:
+# oss2==2.18.4
+pytest
+pytest-asyncio

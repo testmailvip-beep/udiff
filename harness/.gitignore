@@ -1,0 +1,21 @@
+# Secrets
+.env
+.env.local
+
+# Generated
+.mcp.json
+
+# Claude Code
+.claude/agents/
+.claude/worktrees/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
